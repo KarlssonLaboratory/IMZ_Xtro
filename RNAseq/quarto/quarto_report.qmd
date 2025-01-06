@@ -1,0 +1,383 @@
+---
+title: "RNAseq Voom-Limma - *Xenopus tropicalis* juveniles liver"
+subtitle: "Analysis of differential gene expression and differential exon usage in *X. tropicalis* frogs liver after exposure to the fungicide Imazalil"
+author: 
+  - name: Mauricio Roza
+    email: "Mauricio.Roza@aces.su.se"
+    orcid: 0000-0003-2795-9193
+    github: mauricioroza
+    affiliations:
+    - name: Stockholm University
+      department: Department of Environmental Science
+      city: Stockholm
+      country: Sweden
+      url: https://www.su.se/department-of-environmental-science/
+    - name: Science for Life Laboratory
+      city: Solna
+      country: Sweden
+      url: https://www.scilifelab.se/
+
+date-modified: last-modified
+format: 
+  html:
+    mermaid:
+      theme: forest
+    grid:
+      sidebar-width: 300px
+      body-width: 900px
+      margin-width: 300px
+    code-fold: true
+    code-tools: true
+    highlight-style: github
+    toc: true
+    toc-depth: 4
+    number-sections: true
+    number-depth: 4
+theme:
+  light: flatly
+  dark: darkly
+
+execute:
+  cache: true
+  
+title-block-banner: "#002F5F"
+css: styles.css
+
+params:
+  tissue_analysis: "liver"
+  sex_analysis: "both"
+---
+  
+
+::: column-body
+```{=html}
+
+<div>
+    <a href="https://www.linkedin.com/in/mauricio-roza-28b09313b/" target="_blank"><img src="images/linkedin.png" alt="LinkedIn" width="32" height="32"></a>
+    <a href="https://github.com/mauricioroza" target="_blank"><img src="images/github.png" alt="GitHub" width="32" height="32"></a>
+    <a href="https://scholar.google.com/citations?user=KlosFPIAAAAJ&hl" target="_blank"><img src="images/google_scholar_icon.png" alt="Google Scholar" width="32" height="32"></a>
+</div>
+```
+:::
+
+   
+
+| Analysis Parameters |                  |
+|---------------------|------------------|
+| Tissue              | `r params$tissue_analysis` |
+| Sex                 | `r params$sex_analysis` |
+
+
+# Analysis Pipeline
+
+
+```{mermaid}
+%%| output-location: column
+flowchart TB
+  
+  nf(nf-core/RNAseq) --> star(STAR Aligment)
+  star --> salmon(Salmon Quantification)
+  salmon --> A(Read quant.sf Files)
+  A --> C(Filtering   )
+  C --> E((voom-limma))
+  E --> F(Genome Annotations)
+  E --> I(Gene Set Enrichment)
+  E --> J(Over-representation)
+  I --> G(Gene Ontology)
+  I --> H(KEGG Pathways)
+  J --> G
+  J --> H
+  
+  subgraph plots[Plots]
+    direction TB
+    D(Data Structure)
+    Q(Volcano)
+    R(Circular)
+  end
+  
+  E --> D
+  E --> Q
+  E --> R
+
+  
+```
+
+# Import Files
+
+Illumina 150bp reads were aligned using [nf-core/RNAseq/code/3.12.0](https://nf-co.re/RNAseq/code/3.12.0). Here the [Salmon](https://salmon.readthedocs.io/en/latest/salmon.html) quant.sf files paths and sample names are organized in groups for further analysis.
+
+
+**Select the groups for analysis**
+
+Here I set the `tissue` and `sex` for the analysis.
+
+```{r}
+tissue_analysis <- params$tissue_analysis
+
+sex_analysis <- params$sex_analysis
+
+```
+
+```{r}
+#| echo: true
+#| eval: true 
+#| file: RNAseq/code/voom-limma_pipeline.R
+#| warning: false
+#| collapse: false
+#| results: hide
+#| output: false
+```
+
+::: {.callout-note collapse="true"}
+# Diagnostics Plots
+
+## MDS
+
+Multidimensional scaling showing the gene expression patterns between the groups. Data is comprised by RNA counts for each gene
+
+```{r}
+plotMDS(y, col=c(1:4)[y$samples$group])
+```
+
+## Biological Coefficient of Variation Plot
+
+Plot the genewise biological coefficient of variation (BCV) against gene abundance (in log2 counts per million).
+
+```{r}
+plotBCV(y)
+```
+
+:::
+  
+  
+  
+  
+  
+  # Differential Expression Analysis
+  
+```{r}
+#| echo: true
+#| eval: true 
+#| file: RNAseq/code/volcano_plot.R
+#| warning: false
+#| collapse: true
+#| fig-width: 10
+#| fig-height: 10
+#| message: true
+#| results: hide
+#| output: false
+```
+
+## Results table
+
+::: {.panel-tabset}
+
+
+
+## Male
+
+```{r}
+library(DT)
+
+DE_genes_list_male |> dplyr::filter(adj.P.Val <= 0.05) |> datatable()
+```
+
+## Female
+
+```{r}
+if (!require("DT")) {
+  install.packages("DT")
+  library(DT)
+}
+
+DE_genes_list_female |> dplyr::filter(adj.P.Val <= 0.05) |> datatable()
+```
+
+
+## Interaction
+
+```{r}
+DE_genes_list_interaction_F.M |> dplyr::filter(adj.P.Val <= 0.05) |> datatable()
+```
+
+:::
+
+## Volcano Plot
+
+```{r}
+#| fig-width: 10
+#| fig-height: 20
+
+all_v
+```
+
+## Circular Plot
+
+```{r}
+#| echo: true
+#| eval: true 
+#| file: RNAseq/code/circos_plot_voom-limma.R
+#| warning: false
+#| collapse: true
+#| fig-width: 15
+#| fig-height: 15
+#| message: true
+#| output: true
+
+```
+
+### Female
+
+```{r}
+circos_plot_func(DE_genes_list = DE_genes_list_female, sex = "female", tissue = tissue_analysis)
+
+```
+
+### Male
+
+```{r}
+circos_plot_func(DE_genes_list = DE_genes_list_male, sex = "male", tissue = tissue_analysis)
+```
+
+
+## Gene Ontology Gene set enrichment analysis
+
+::: {.panel-tabset}
+
+#### Male
+
+```{r}
+
+datatable(gseaGO_R_male@result)
+
+```
+
+#### Female
+
+
+```{r}
+datatable(gseaGO_R_female@result)
+```
+
+#### Interaction
+
+```{r}
+
+datatable(gseaGO_R_interaction_F.M@result)
+
+```
+
+:::
+
+## KEGG Gene set enrichment analysis
+
+::: {.panel-tabset}
+
+## Male
+
+```{r}
+
+datatable(kegg_gsea_r_male@result)
+
+```
+
+## Female
+
+```{r}
+datatable(kegg_gsea_r_female@result)
+
+```
+
+## Interaction
+
+```{r}
+datatable(kegg_gsea_r_interaction_F.M@result)
+```
+
+:::
+
+## Gene Ontology Over Representation Analysis
+
+```{r}
+#| echo: true
+#| eval: true 
+#| file: RNAseq/code/ORA.R
+#| warning: false
+#| collapse: true
+#| message: true
+#| output: true
+
+```
+
+::: {.panel-tabset}
+
+## GO-Male.up
+
+```{r}
+
+datatable(ov_liver_male$liver_male.go_up@result)
+
+```
+
+## GO-Male.down
+
+```{r}
+
+datatable(ov_liver_male$liver_male.go_down@result)
+
+```
+
+## GO-Female.up
+
+```{r}
+datatable(ov_liver_female$liver_female.go_up@result)
+
+```
+
+## GO-Female.down
+
+```{r}
+datatable(ov_liver_female$liver_female.go_down@result)
+
+```
+
+## KEGG-Male.up
+
+```{r}
+
+datatable(ov_liver_male$liver_male.kegg_up@result)
+
+```
+
+## KEGG-Male.down
+
+```{r}
+
+datatable(ov_liver_male$liver_male.kegg_down@result)
+
+```
+
+## KEGG-Female.up
+
+```{r}
+datatable(ov_liver_female$liver_female.kegg_up@result)
+
+```
+
+## KEGG-Female.down
+
+```{r}
+datatable(ov_liver_female$liver_female.kegg_down@result)
+
+```
+
+:::
+
+
+# Session info
+
+```{r}
+Sys.info()
+
+sessionInfo()
+```
