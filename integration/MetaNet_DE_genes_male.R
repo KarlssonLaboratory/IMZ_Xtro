@@ -1,0 +1,620 @@
+library(biomaRt)
+library(clusterProfiler)
+library(org.xenTro.eg.db)
+library(tidyverse)
+
+# Load data
+mart <- readRDS("./RNAseq/annotations/biomart_xenTro10.rds")
+
+
+# RNaseq
+RNAseq <- readRDS("RNAseq/data/DGEList_filt_norm_IMZ_liver.rds")
+RNAseq <- RNAseq[,RNAseq$samples$sex == "male"]
+DE <- readRDS("RNAseq/data/DE_genes_list_male.rds")
+
+# RRBS
+RRBS <- readRDS("RRBS/data/myobj_united_not_normalized_male_cut_10_min_n_6_CpGs_tile_.rds")
+meth_diff <- readRDS("RRBS/data/meth_diff_male_cut_10_min_n_6_CpGs_tile_.rds")
+RRBS@sample.ids <- sub("_x", "", RRBS@sample.ids)
+RRBS@sample.ids <- sub("_M_", "-M-", RRBS@sample.ids)
+RRBS_ann <- readRDS("RRBS/data/annotated_df_male_cut_10_min_n_6_CpGs_tile_.rds") |>
+  mutate(coord = paste0(seqnames, ":",start,"-",end))
+
+
+
+gene_positions <- getBM(attributes = c("ensembl_gene_id",
+                                       "chromosome_name", 
+                                       'start_position', 
+                                       "end_position", 
+                                       "strand",
+                                       "description"
+),
+filters = 'ensembl_gene_id',
+values = RNAseq$genes$GeneID,
+uniqueRows = TRUE,
+mart = mart)
+
+RNAseq$genes <- RNAseq$genes %>%
+  left_join(gene_positions, by = join_by(GeneID == ensembl_gene_id))
+
+RNAseq_tmm_log <- edgeR::cpm(RNAseq, log = T, prior.count = 1)
+
+DE_sig <- DE |> dplyr::filter(adj.P.Val <= 0.05)
+
+DE_sig_counts <- RNAseq_tmm_log[rownames(RNAseq_tmm_log) %in% rownames(DE_sig),]
+
+
+################################################################################
+
+meth_cut <- 10
+qvalue_cut <- 0.05
+meth_diff_sig <- getMethylDiff(meth_diff,
+                               difference = meth_cut,
+                               qvalue = qvalue_cut)
+
+perc_meth_matrix <- percMethylation(RRBS)
+
+# calculate standard deviation of CpGs
+sdev_meth <- matrixStats::rowSds(perc_meth_matrix, na.rm = TRUE)
+# hist(sdev_meth, breaks = 100)
+RRBS <- RRBS[sdev_meth > 2]
+
+RRBS <- RRBS[!grepl("Sca", RRBS$chr), ] #remove CpG located in scaffolds, to smooth further analysis
+##
+RRBS <- RRBS |> 
+  selectByOverlap(
+    ranges = meth_diff |> 
+      getMethylDiff(difference = 10, qvalue = 0.05) |> 
+      GRanges() )
+##
+perc_meth_matrix <- percMethylation(RRBS)
+rownames(perc_meth_matrix) <- paste0(RRBS$chr, ":", RRBS$start, "-", RRBS$end)
+
+
+
+counts <- getData(RRBS)
+rownames(counts) <- paste0(RRBS$chr, ":", RRBS$start, "-", RRBS$end)
+
+
+# Assuming your matrix is named 'mat'
+n <- ncol(counts)  # Number of columns in the matrix
+
+# Generate sequences for the start and end of each pair
+Me <- seq(6, n, by = 3)
+Un <- seq(7, n, by = 3)
+
+# Subset the matrix with the generated sequence
+UnMethylated <- as.matrix(counts[, Un])
+Methylated <- as.matrix(counts[, Me])
+
+M <- log2(Methylated + 2) - log2(UnMethylated + 2)
+colnames(M) <- RRBS@sample.ids
+
+
+##############################################################
+library(MetaNet)
+
+source("integration/MEtaNet_hmisc_correlation.R")
+
+# Step 1: Identify common column names
+common_samples <- intersect(colnames(DE_sig_counts), colnames(M))
+
+# Step 2: Subset both datasets
+DE_sig_counts_f <- DE_sig_counts[, common_samples, drop = FALSE]
+M_f <- M[, common_samples, drop = FALSE]
+
+# Check the column names of the subsets
+print(colnames(DE_sig_counts_f))
+print(colnames(M_f))
+
+# Step 1: Count the number of samples in each dataset before subsetting
+num_samples_RNAseq_filt_before <- ncol(DE_sig_counts)
+num_samples_M_before <- ncol(M)
+
+# Step 2: Count the number of samples after subsetting
+num_samples_RNAseq_filt_after <- ncol(DE_sig_counts_f)
+num_samples_M_after <- ncol(M_f)
+
+# Step 3: Create a message
+message <- paste(
+  "Before subsetting:\n",
+  "RNAseq_filt had", num_samples_RNAseq_filt_before, "samples.\n",
+  "M had", num_samples_M_before, "samples.\n\n",
+  "After subsetting:\n",
+  "RNAseq_filt_subset has", num_samples_RNAseq_filt_after, "samples.\n",
+  "M_subset has", num_samples_M_after, "samples."
+)
+
+# Print the message
+message(message)
+
+
+### Remove rows that don't have at least 3 non NA values after selecting only common samples
+# Identify control and treatment group columns
+control_cols <- grepl("Ctr", colnames(M_f))
+treatment_cols <- grepl("Mid", colnames(M_f))
+
+# Function to check if a row meets the criteria
+filter_rows <- function(row) {
+  # Count non-NA values in control group columns
+  control_non_na <- sum(!is.na(row[control_cols]))
+  # Count non-NA values in treatment group columns
+  treatment_non_na <- sum(!is.na(row[treatment_cols]))
+  
+  # Check if there are at least 3 non-NA values in either group
+  return(control_non_na >= 3 & treatment_non_na >= 3)
+}
+
+# Apply the filter to all rows
+valid_rows <- apply(M_f, 1, filter_rows)
+
+# Count how many rows are invalid (do not meet the condition)
+num_removed <- sum(!valid_rows)
+
+# Subset the matrix to keep only the valid rows
+M_filtered <- M_f[valid_rows, ]
+
+# Print how many rows were removed
+cat(num_removed, "rows were removed from the matrix because had less than 3 values per group.\n")
+
+
+corr2 <- c_net_calculate_hmisc(t(M_filtered), 
+                               t(DE_sig_counts), 
+                               method = "spearman", 
+                               p.adjust.method = "BH",
+                               p.adjust.mode = "all"
+)
+
+
+
+co_net2 <- c_net_build(corr2, 
+                       p_threshold = 0.05, 
+                       r_threshold = 0.8, 
+                       use_p_adj = TRUE,
+                       delete_single = T
+)
+
+V(co_net2)
+
+vtx <- get_v(co_net2)
+
+edg <- get_e(co_net2)
+get_e(co_net2) |> head()
+
+
+plot(co_net2)
+
+most_repeated_values <- sort(table(edg$from), decreasing = TRUE)
+
+###############################################################################
+
+ov_key_cpg_directional <- function(cpg_list, diff_expression_direction) {
+  
+  ov_key_cpg <- list()
+  
+  
+  for (i in names(cpg_list)) {
+    
+    ov_key_cpg[[i]] <- list()  
+    
+    most_corr <- edg |> filter(from == names(cpg_list[i]))
+    
+    
+    ov_key_cpg[[i]]$cpg <- RRBS_ann[RRBS_ann$coord %in% names(cpg_list[i]),]
+    
+    # ov_key_cpg[[i]]$cpg <- names(cpg_list[i])
+    
+    
+    
+    check_genes <- DE_sig[DE_sig$GeneID %in% most_corr$to,]
+    
+    check_genes$direction <- ifelse(check_genes$logFC > 0, "up", "down")
+    
+    check_genes <- check_genes |> dplyr::filter(direction == diff_expression_direction)
+    
+    ov_key_cpg[[i]]$genes <- check_genes
+    
+    ov_key_cpg[[i]]$correlation <- most_corr |> dplyr::filter(to %in% check_genes$GeneID)
+    
+    mart <- readRDS("./RNAseq/annotations/biomart_xenTro10.rds")
+    
+    go_overrep <- enrichGO(gene          = check_genes$GeneID,
+                           OrgDb         = org.xenTro.eg.db,
+                           keyType = "ENSEMBL",
+                           ont           = "ALL",
+                           pAdjustMethod = "BH",
+                           pvalueCutoff = 1,
+                           qvalueCutoff = 0.05,
+                           readable      = TRUE,
+                           minGSSize = 10,
+                           maxGSSize = 500)
+    
+    if (!is.null(go_overrep)) {
+    go_ov_r <- setReadable(go_overrep, OrgDb = org.xenTro.eg.db, keyType = "ENSEMBL")
+    
+    ov_key_cpg[[i]]$ov_go <- go_overrep
+    
+    ov_key_cpg[[i]]$ov_go_result_list <- go_overrep@result
+    }
+    
+    ###########################
+    
+    convert_ensembl_to_ens_df <- function(ensembl_genes_df) {
+      
+      # Convert ENSEMBL ID to Entrez ID using clusterProfiler::bitr
+      
+      ens_to_entrez <- bitr(ensembl_genes_df$GeneID, "ENSEMBL", "ENTREZID", org.xenTro.eg.db, drop = TRUE) %>%
+        left_join(ensembl_genes_df, by = c("ENSEMBL" = "GeneID"))
+      
+      # Get gene names for Entrez IDs and join in the df
+      
+      entrez_names <- getBM(attributes = c("entrezgene_accession", 'entrezgene_id', "entrezgene_description"),
+                            filters = 'entrezgene_id',
+                            values = ens_to_entrez$ENTREZID,
+                            uniqueRows = TRUE,
+                            mart = mart) %>%
+        distinct()
+      
+      entrez_names$entrezgene_id <- as.character(entrez_names$entrezgene_id)
+      
+      ens_to_entrez <- ens_to_entrez %>%
+        left_join(entrez_names, by = c("ENTREZID" = "entrezgene_id"))
+      
+      return(ens_to_entrez)
+    }
+    
+    sig_gene_entrez <- tryCatch({
+      convert_ensembl_to_ens_df(check_genes)
+    }, error = function(e) {
+      message(paste("Skipping cpg:", i, "due to error in convert_ensembl_to_ens_df:", e$message))
+      return(NULL) # Return NULL if an error occurs
+    })
+    
+    
+    kegg_overrep <- enrichKEGG(gene         = sig_gene_entrez$ENTREZID,
+                               organism     = 'xtr',
+                               qvalueCutoff = 0.05,
+                               pAdjustMethod = "BH",
+                               minGSSize = 10,
+                               maxGSSize = 500,
+                               use_internal_data = FALSE)
+    
+    if (!is.null(kegg_overrep)) {
+      kegg_overrep <- kegg_overrep |>
+        setReadable(OrgDb = org.xenTro.eg.db, keyType = "ENTREZID") |>
+        dplyr::filter(Count > 2) |> 
+        mutate(Description = str_remove(Description, pattern = fixed(" - Xenopus tropicalis (tropical clawed frog)")))
+      
+      ov_key_cpg[[i]]$ov_kegg_result_list <- kegg_overrep@result
+      ov_key_cpg[[i]]$ov_kegg <- kegg_overrep
+    }
+    
+    
+    
+    
+    
+    
+  }
+  
+  return(ov_key_cpg)
+}
+
+top_cpgs <- most_repeated_values[1:10]
+
+ov_result_upregulated <- ov_key_cpg_directional(top_cpgs, "up")
+ov_result_downregulated <- ov_key_cpg_directional(top_cpgs, "down")
+
+
+go_up <- lapply(ov_result_upregulated, function(i) i$ov_go)
+go_down <- lapply(ov_result_downregulated, function(i) i$ov_go)
+kegg_up <- lapply(ov_result_upregulated, function(i) i$ov_kegg)
+kegg_down <- lapply(ov_result_downregulated, function(i) i$ov_kegg)
+
+
+
+gene_overlap_down <- lapply(ov_result_downregulated, function(i) c(i$cpg$feature,i$cpg$external_gene_name, i$cpg$location))
+
+
+plot_common_gsea_terms <- function (go_result_list, kegg_result_list, 
+                                    title, 
+                                    subtitle = NULL,
+                                    min_n) {
+  
+  go_result_list <- Filter(Negate(is.null), go_result_list)
+  
+  
+  result_list <- lapply(go_result_list, function (i) {i@result})
+  
+  # Extract the Description (terms) from each result
+  terms_list <- lapply(go_result_list, function(i) i@result$Description)
+  
+  # Flatten the list into a single vector of all terms
+  all_terms <- unlist(terms_list)
+  
+  # Count the occurrences of each term across all lists
+  term_counts <- table(all_terms)
+  
+  # Filter terms that appear in at least 3 lists
+  common_factors <- names(term_counts[term_counts >= min_n]) # minimum number of CpGs showing each term
+  
+  annotated_data <- go_result_list
+  for (name in names(annotated_data)) {
+    # Check if result has zero rows
+    if (nrow(annotated_data[[name]]@result) > 0) {
+      annotated_data[[name]]@result$locus <- factor(gsub(":(\\d+)-\\1$", ":\\1", name))
+    } else {
+      # If there are no rows, add a group column with zero elements
+      annotated_data[[name]]@result$locus <- factor(rep(0, 0))  # Zero-length factor
+    }
+  }
+  
+  combined_data <- bind_rows(
+    lapply(annotated_data, function (i) {i@result})
+  )
+  
+  combined_data$Description <- factor(combined_data$Description, 
+                                      levels = c(setdiff(unique(combined_data$Description), common_factors), common_factors))
+  
+  only_common_go <- combined_data |> dplyr::filter(Description %in% common_factors)
+  
+  
+  # KEGG
+  ##########################
+  kegg_result_list <- Filter(Negate(is.null), kegg_result_list)
+  
+  result_list_kegg <- lapply(kegg_result_list, function (i) {i@result})
+  
+  # Extract the Description (terms) from each result
+  terms_list_kegg <- lapply(kegg_result_list, function(i) i@result$Description)
+  
+  # Flatten the list into a single vector of all terms
+  all_terms_kegg <- unlist(terms_list_kegg)
+  
+  # Count the occurrences of each term across all lists
+  term_counts_kegg <- table(all_terms_kegg)
+  
+  # Filter terms that appear in at least 3 lists
+  common_factors_kegg <- names(term_counts_kegg[term_counts_kegg >= min_n]) # minimum number of CpGs showing each term
+  
+  annotated_data_kegg <- kegg_result_list
+  for (name in names(annotated_data_kegg)) {
+    # Check if result has zero rows
+    if (nrow(annotated_data_kegg[[name]]@result) > 0) {
+      annotated_data_kegg[[name]]@result$locus <- factor(gsub(":(\\d+)-\\1$", ":\\1", name))
+      annotated_data_kegg[[name]]@result$ONTOLOGY <- "KEGG"
+    } else {
+      # If there are no rows, add a group column with zero elements
+      annotated_data_kegg[[name]]@result$locus <- factor(rep(0, 0))  # Zero-length factor
+      
+    }
+  }
+  
+  combined_data_kegg <- bind_rows(
+    lapply(annotated_data_kegg, function (i) {i@result})
+  )
+  
+  combined_data_kegg$Description <- factor(combined_data_kegg$Description, 
+                                           levels = c(setdiff(unique(combined_data_kegg$Description), common_factors_kegg), common_factors_kegg))
+  
+  only_common_kegg <- combined_data_kegg |> dplyr::filter(Description %in% common_factors_kegg)
+  
+  
+  
+  # Plot
+  
+  go_kegg <- bind_rows(only_common_go, only_common_kegg)
+  
+  go_kegg$ONTOLOGY <- factor(go_kegg$ONTOLOGY, levels = c("BP", "MF", "CC", "KEGG"))
+  
+  go_kegg <- go_kegg %>%
+    mutate(Description = str_wrap(Description, width = 25)) # Adjust the width as needed
+  
+  go_kegg$locus <- factor(
+    go_kegg$locus,
+    levels = unique(go_kegg$locus[order(
+      as.numeric(str_extract(go_kegg$locus, "\\d+")), # Extract chromosome number
+      as.numeric(str_extract(go_kegg$locus, "(?<=:)\\d+")) # Extract position after colon
+    )]
+    ))
+  
+  all_locus <- factor(gsub(":(\\d+)-\\1$", ":\\1", names(top_cpgs)))
+  all_locus <- all_locus[order(
+    as.numeric(str_extract(all_locus, "\\d+")), # Extract chromosome number
+    as.numeric(str_extract(all_locus, "(?<=:)\\d+")) # Extract position after colon
+  )]
+  locus_colors <- setNames(scales::hue_pal()(length(all_locus)), all_locus)
+  
+  
+  # plot_common <- ggplot(go_kegg, aes(x = Count, y = Description)) +
+  #   geom_bar(stat="identity", width=0.6, position = position_dodge(preserve = "single"), aes(fill=locus)) +
+  #   labs(title = paste0(title, " \nGene Over-representation Analysis")) +
+  #   theme(axis.text.x = element_text(angle = 60, hjust = 1)) +
+  #   facet_grid(ONTOLOGY ~ ., scales = "free", space = "free") +
+  #   ylab(NULL)
+  
+  plot_common <- ggplot(go_kegg, aes(x = Description, y = Count)) +
+    geom_bar(stat="identity", width=0.8, 
+             position = position_dodge2(padding = 0.2, preserve = "single"), 
+             aes(fill = locus)) +
+    labs(title = paste0(title), subtitle = subtitle) +
+    scale_fill_manual(values = locus_colors) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+    facet_grid(. ~ ONTOLOGY, scales = "free", space = "free") +
+    xlab(NULL)
+  
+  return(plot_common)
+  
+}
+
+
+source("figures/ggsave_all_formats.R")
+
+bf_up_topcpgs_ov <- plot_common_gsea_terms(go_up, kegg_up, 
+                                           title = "Brain Male",
+                                           subtitle = "Gene Set Over-representation Analysis \nUpregulated genes correlated with key CpGs methylation levels",
+                                           min_n = 2)
+bf_up_topcpgs_ov
+
+bf_down_topcpgs_ov <- plot_common_gsea_terms(go_down, kegg_down, 
+                                             title = "Brain Male", 
+                                             subtitle = "Gene Set Over-representation Analysis \nDownregulated genes correlated with key CpGs methylation levels",
+                                             min_n =  4)
+
+# bf_down_kg_ov$data <- aa$data |> dplyr::filter(grepl("neur|syn|calcium|volt|GnRH", Description, ignore.case = TRUE))
+bf_down_topcpgs_ov
+
+ggsave_all_formats(
+  plot = bf_down_topcpgs_ov,
+  filename = "figures/bm_down_topcpgs_ov",
+  scale = 0.8,
+  width = 50,
+  height = 15,
+  units = "cm",
+  dpi = 300,
+  bg = "white"
+)
+
+ggsave_all_formats(
+  plot = bf_up_topcpgs_ov,
+  filename = "figures/bm_up_topcpgs_ov",
+  scale = 0.8,
+  width = 50,
+  height = 15,
+  units = "cm",
+  dpi = 300,
+  bg = "white"
+)
+
+
+split_genes <- strsplit(bf_down_topcpgs_ov$data$geneID, "/")
+
+# Flatten the list into a single vector
+all_genes <- unlist(split_genes)
+
+# Remove duplicates if desired
+unique_genes <- unique(all_genes)
+library(org.xenTro.eg.db)
+
+
+unique_ens <- bitr(unique_genes, fromType = "SYMBOL", toType = "ENSEMBL", OrgDb = org.xenTro.eg.db)
+
+
+unique_ens$ENSEMBL |> head()
+
+##########################
+
+# Network plot with only key CpGs
+
+library(tidyverse)
+library(ggplotify)
+
+genes_list <- purrr::map(c(ov_result_downregulated, ov_result_upregulated), function (x) {x[["genes"]][["GeneID"]]}) |> unlist() |> unique()
+
+
+
+
+corr3 <- purrr::map(corr2, function (x) {x[c(rownames(x) %in% names(top_cpgs)), c(colnames(x) %in% genes_list)]})
+
+class(corr3) <- "corr"
+
+co_net3 <- c_net_build(corr3, 
+                       p_threshold = 0.05, 
+                       r_threshold = 0.8, 
+                       use_p_adj = TRUE,
+                       delete_single = T
+)
+
+plot(co_net3)
+
+vertices <- get_v(co_net3)
+
+vertices[vertices$type == FALSE,]$label <- gsub(":(\\d+)-\\1$", ":\\1", vertices[vertices$type == FALSE,]$label)
+
+transcript_ids <- read.csv("./RNAseq/data/tx2gene.tsv", header = FALSE, sep = "\t")
+colnames(transcript_ids) <- c("TXNAME", "GENEID", "GENENAME")
+
+ens_symbol <- transcript_ids %>%
+  dplyr::select(GENEID, GENENAME) %>%
+  distinct(GENEID, .keep_all = TRUE)
+
+# Match ensembl geneIDs with gene names from the tx2gene file output of nf-core/RNAseq
+match_indices <- match(vertices[vertices$type == TRUE,]$name, ens_symbol$GENEID)
+
+# Annotate the DGEList with gene names/symbols
+vertices[vertices$type == TRUE,]$label <- ens_symbol$GENENAME[match_indices]
+vertices[vertices$type == TRUE,]$label <- NA
+
+vertices[vertices$type == TRUE,]$size <- 1.5
+
+vertices[vertices$type == TRUE,]$v_class <- "Genes"
+vertices[vertices$type == FALSE,]$v_class <- "CpGs"
+
+vertices$label2 <- vertices$label
+
+# Step 2: Update label2 with the SYMBOL from unique_ens where name matches ENSEMBL
+# Create a named vector for mapping ENSEMBL to SYMBOL
+ensembl_to_symbol <- setNames(unique_ens$SYMBOL, unique_ens$ENSEMBL)
+
+# Update label2 regardless of its current value
+vertices$label2 <- ifelse(vertices$name %in% names(ensembl_to_symbol),
+                          ensembl_to_symbol[vertices$name],
+                          vertices$label2)
+
+vertices[vertices$type == TRUE,]$color <- "gray20"
+vertices[vertices$type == FALSE,]$color <- "black"
+
+
+V(co_net3)$v_class <- vertices$v_class
+
+edges <- get_e(co_net3)
+edges$lty <- 2
+
+coors <- c_net_layout(co_net3, method = nicely())
+
+# coors <- c_net_layout(co_net3, method = "circlepack")
+coors <- c_net_layout(co_net3, method = "stress")
+
+plotfun <- function () {
+  
+  c_net_plot(co_net3,
+             coors = coors,
+             main = "Correlation Network",
+             sub = "",
+             labels_num = "all", 
+             # vertex.label.family = "arial",
+             vertex.frame.color = "white",
+             vertex.label.cex = 1,
+             vertex.label.font = 2,
+             vertex.label = vertices$label2,
+             vertex.color = c(Genes ="gray60",CpGs = "#00FFFF"), 
+             vertex.size = vertices$size, 
+             vertex.label.color = vertices$color,
+             edge_width_range = c(0.5, 1.5), 
+             edge.color = c(positive = "#99FF99", negative = "#FF9999"), 
+             edge.curved = 0,
+             edge.lty = 1,
+             legend = T, 
+             legend_number = T, 
+             group_legend_order = c("CpG Methylation", "Gene Expression"),
+             group_legend_title = c("CpG Methylation", "Gene Expression"),
+             edge_legend_title = "Correlation", 
+             edge_legend_order = c("positive", "negative"),
+             width_legend = T,
+             # size_legend = T, size_legend_title = "Abundance",
+             # lty_legend = T, lty_legend_title = "Omics relationship",
+             width_legend_title = "Spearman's ρ"
+             
+  )
+}
+
+plotfun()
+
+png("figures/igraph_plot_bm.png", width = 10000, height = 6000, res = 600)
+
+# Plot the graph
+plotfun()
+
+
+# Close the device
+dev.off()
+
