@@ -62,7 +62,7 @@ rownames(targets) <- targets$sample
 
 targets[c("77_M_Mid","88_F_Mid","85_M_Ctr","76_F_Mid","32_M_Ctr","79_F_Ctr","25_F_Ctr","89_F_Ctr","73_M_Ctr","91_F_Mid","36_F_Mid"), "batch"] <- "BEA2"
 
-targets <- targets %>% dplyr::filter(batch != "NGI")
+# targets <- targets %>% dplyr::filter(batch != "NGI")
 
 split <- split(targets, targets$sex)
 s <- function (x) split(x, x$treatment)

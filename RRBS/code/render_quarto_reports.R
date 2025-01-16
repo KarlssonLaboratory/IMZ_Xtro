@@ -78,6 +78,15 @@ df <- data.frame(
 )
 
 # df <- data.frame(
+#   meth_cut = c(10, 10),
+#   min_n = c(4, 5),
+#   group = c("male", "female"),
+#   analysis = c("CpGs", "CpGs"),
+#   tiling_window = c("", ""),
+#   tiling_step = c("", "")
+# )
+
+# df <- data.frame(
 #   meth_cut = c(10),
 #   min_n = c(4),
 #   group = c("female"),

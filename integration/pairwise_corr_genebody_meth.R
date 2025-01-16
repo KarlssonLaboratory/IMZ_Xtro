@@ -223,7 +223,7 @@ head(correlation_results2)
 
 sig_corr <- correlation_results2 |> filter(qvalue <= 0.1)
 
-detailed <- overlap_meth_DEG[rownames(overlap_meth_DEG) %in% sig_corr$locus,]
+detailed <- overlap_meth_DEG[overlap_meth_DEG$coord %in% sig_corr$locus,]
 
 
 for (i in 1:nrow(sig_corr)) {
@@ -233,7 +233,7 @@ for (i in 1:nrow(sig_corr)) {
   
   p <- ggplot(data = data.frame(
     locus = M_filtered_ordered[locus,], 
-    gene = DE_sig_counts_f_ordered[gene,]
+    gene = DEG_counts_diffmeth_f_ordered[gene,]
   ), aes(x = locus, y = gene)) +
     geom_point(color = "blue") +       # Scatter plot
     geom_smooth(method = "lm", se = TRUE, color = "red") + # Regression line

@@ -1,0 +1,116 @@
+library(org.xenTro.eg.db)
+library(tidyverse)
+library(clusterProfiler)
+library(writexl)
+
+go_gsea_L_male <- readRDS("RNAseq/data/edgeR_gseaGO_male.rds") |> setReadable(org.xenTro.eg.db)
+go_gsea_L_female <- readRDS("RNAseq/data/edgeR_gseaGO_female.rds") |> setReadable(org.xenTro.eg.db)
+
+
+
+
+
+kegg_gsea_L_male <- readRDS("RNAseq/data/edgeR_gseaKEGG_male.rds") |> setReadable(OrgDb = org.xenTro.eg.db, keyType = "ENTREZID")|>
+  mutate(Description = str_remove(Description, pattern = fixed(" - Xenopus tropicalis (tropical clawed frog)")))
+kegg_gsea_L_female <- readRDS("RNAseq/data/edgeR_gseaKEGG_female.rds") |> setReadable(OrgDb = org.xenTro.eg.db, keyType = "ENTREZID")|>
+  mutate(Description = str_remove(Description, pattern = fixed(" - Xenopus tropicalis (tropical clawed frog)")))
+
+
+liver_gsea <- list(
+  "liver_female_go" = go_gsea_L_female,
+  "liver_male_go" = go_gsea_L_male,
+  "liver_female_kegg" = kegg_gsea_L_female,
+  "liver_male_kegg" = kegg_gsea_L_male
+)
+
+
+##################################################################
+plot_common_gsea_terms_GO_KEGG <- function (ov_result_list, title, min_n, min_count) {
+  
+  ov_result_list <- lapply(ov_result_list, function(element) {
+    element@result <- element@result |>
+      mutate(Count = str_count(core_enrichment, "/") + 1) |>
+      dplyr::filter(Count >= min_count)
+    if (!any(names(element@result) == "ONTOLOGY")) {
+      element@result$ONTOLOGY <- "KEGG"
+    }
+    return(element)
+  })
+  
+  result_list <- lapply(ov_result_list, function (i) {i@result})
+  
+  terms_list <- lapply(ov_result_list, function (i) {i@result$Description})
+  
+  # Flatten the list into a single vector of all terms
+  all_terms <- unlist(terms_list)
+  
+  # enrichmentScore the occurrences of each term across all lists
+  term_enrichmentScores <- table(all_terms)
+  
+  # Filter terms that appear in at least 3 lists
+  common_factors <- names(term_enrichmentScores[term_enrichmentScores >= min_n]) # minimum number of repeating terms
+  
+  annotated_data <- ov_result_list
+  for (name in names(annotated_data)) {
+    # Check if @result is not empty
+    if (nrow(annotated_data[[name]]@result) > 0) {
+      annotated_data[[name]]@result$group <- factor(name)
+      # Assign 'sex' based on the name
+      if (grepl("female", name, ignore.case = TRUE)) {
+        annotated_data[[name]]@result$sex <- factor("Female")
+      } else if (grepl("male", name, ignore.case = TRUE)) {
+        annotated_data[[name]]@result$sex <- factor("Male")
+      } 
+      
+      # Modify 'enrichmentScore' if "down" is in the name
+      if (grepl("down", name, ignore.case = TRUE)) {
+        annotated_data[[name]]@result$enrichmentScore <- annotated_data[[name]]@result$enrichmentScore * -1
+      }
+    }
+  }
+  
+  
+  combined_data <- bind_rows(
+    lapply(annotated_data, function (i) {i@result})
+  ) 
+  
+  combined_data$Description <- factor(combined_data$Description, 
+                                      levels = c(setdiff(unique(combined_data$Description), common_factors), common_factors))
+  
+  write_xlsx(combined_data, path = paste0("./RNAseq/tables/gsea_all_",title, ".xlsx"))
+  
+  only_common <- combined_data |> dplyr::filter(Description %in% common_factors) 
+  
+  only_common$ONTOLOGY <- factor(only_common$ONTOLOGY, levels = c("BP", "MF", "CC", "KEGG"))
+  
+  only_common$Description <- factor(only_common$Description, levels = rev(unique(sort(only_common$Description))))
+  
+  plot_common <- ggplot(only_common, aes(x = enrichmentScore, y = Description)) +
+    geom_bar(stat="identity", 
+             width=0.6, 
+             position = position_dodge(width = 1, preserve = "single"), 
+             aes(fill=sex)) +
+    scale_x_continuous(
+      # labels = abs, 
+      limits = c(-max(abs(only_common$enrichmentScore)), max(abs(only_common$enrichmentScore)))) +
+    # geom_point(position = position_dodge(width = 1,preserve = "single") ,aes(x=enrichmentScore, y=Description, fill = sex), size=3) +
+    labs(title = paste0(title, " \nGene Set Enrichment Analysis")) +
+    theme(axis.text.x = element_text(angle = 0, hjust = 0.5)) +
+    facet_grid(ONTOLOGY ~ ., scales = "free", space = "free") + 
+    geom_vline(xintercept = 0, linetype = "dashed", color = "grey20") + ylab(NULL)
+  
+  # xlab(expression(atop(scriptstyle("<- Downregulated                           Upregulated ->"                             ), bold("Number of Genes")))) + ylab(NULL)
+  
+  plot_common
+}
+
+
+
+
+gsea_liver <- plot_common_gsea_terms_GO_KEGG(liver_gsea, "Liver", min_n = 2, min_count = 2)
+gsea_liver
+
+all_gsea_plots <- list("liver" = gsea_liver)
+saveRDS(all_gsea_plots, "RNAseq/data/all_gsea_plots.rds")
+
+

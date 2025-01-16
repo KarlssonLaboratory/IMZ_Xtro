@@ -127,21 +127,20 @@ file_path_name <- paste0(params$group, "_cut_", params$meth_cut, "_min_n_", para
 
 
 if (params$group == "male") {
-  myobj <- read_bismark_coverage(control_male_path, control_male_sample, imz_male_path, imz_male_sample)
+myobj <- read_bismark_coverage(targets_split$M$Ctr$path, targets_split$M$Ctr$sample, targets_split$M$IMZ$path, targets_split$M$IMZ$sample)
   name_obj <- "Male"
 
   male_names <- c(control_male_sample, imz_male_sample)
   male_names
   
-  batch <- ifelse(grepl("_x", male_names), "NGI", "BEA")
-  df_batch <- data.frame(batch= as.factor(batch))
+  df_batch <- data.frame(batch= split$M$batch)
 }
 
 if (params$group == "female") {
-  myobj <- read_bismark_coverage(control_female_path, control_female_sample, imz_female_path, imz_female_sample)
+  myobj <- read_bismark_coverage(targets_split$F$Ctr$path, targets_split$F$Ctr$sample, targets_split$F$IMZ$path, targets_split$F$IMZ$sample)
   name_obj <- "Female"
 
-  df_batch <- NULL
+  df_batch <- data.frame(batch= split$F$batch)
 }
 
 if (params$group == "all") {

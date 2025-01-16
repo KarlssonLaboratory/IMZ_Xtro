@@ -3,6 +3,8 @@ library(clusterProfiler)
 library(org.xenTro.eg.db)
 library(tidyverse)
 
+group <- "male"
+
 # Load data
 mart <- readRDS("./RNAseq/annotations/biomart_xenTro10.rds")
 
@@ -72,7 +74,7 @@ rownames(perc_meth_matrix) <- paste0(RRBS$chr, ":", RRBS$start, "-", RRBS$end)
 
 
 
-counts <- getData(RRBS)
+counts <- methylKit::getData(RRBS)
 rownames(counts) <- paste0(RRBS$chr, ":", RRBS$start, "-", RRBS$end)
 
 
@@ -449,23 +451,28 @@ plot_common_gsea_terms <- function (go_result_list, kegg_result_list,
 
 source("figures/ggsave_all_formats.R")
 
-bf_up_topcpgs_ov <- plot_common_gsea_terms(go_up, kegg_up, 
-                                           title = "Brain Male",
+male_up_topcpgs_ov <- plot_common_gsea_terms(go_up, kegg_up, 
+                                           title = "Liver Male",
                                            subtitle = "Gene Set Over-representation Analysis \nUpregulated genes correlated with key CpGs methylation levels",
                                            min_n = 2)
-bf_up_topcpgs_ov
+male_up_topcpgs_ov
 
-bf_down_topcpgs_ov <- plot_common_gsea_terms(go_down, kegg_down, 
-                                             title = "Brain Male", 
+male_down_topcpgs_ov <- plot_common_gsea_terms(go_down, kegg_down, 
+                                             title = "Liver Male", 
                                              subtitle = "Gene Set Over-representation Analysis \nDownregulated genes correlated with key CpGs methylation levels",
                                              min_n =  4)
 
-# bf_down_kg_ov$data <- aa$data |> dplyr::filter(grepl("neur|syn|calcium|volt|GnRH", Description, ignore.case = TRUE))
-bf_down_topcpgs_ov
+# male_down_kg_ov$data <- aa$data |> dplyr::filter(grepl("neur|syn|calcium|volt|GnRH", Description, ignore.case = TRUE))
+male_down_topcpgs_ov
+
+
+saveRDS(list(male_up_topcpgs_ov, male_down_topcpgs_ov), file = "integration/male_ORAplots_key_cpgs.rds")
+
+source("figures/")
 
 ggsave_all_formats(
-  plot = bf_down_topcpgs_ov,
-  filename = "figures/bm_down_topcpgs_ov",
+  plot = male_down_topcpgs_ov,
+  filename = "figures/male_down_topcpgs_ov",
   scale = 0.8,
   width = 50,
   height = 15,
@@ -475,7 +482,7 @@ ggsave_all_formats(
 )
 
 ggsave_all_formats(
-  plot = bf_up_topcpgs_ov,
+  plot = male_up_topcpgs_ov,
   filename = "figures/bm_up_topcpgs_ov",
   scale = 0.8,
   width = 50,
@@ -486,7 +493,7 @@ ggsave_all_formats(
 )
 
 
-split_genes <- strsplit(bf_down_topcpgs_ov$data$geneID, "/")
+split_genes <- strsplit(male_down_topcpgs_ov$data$geneID, "/")
 
 # Flatten the list into a single vector
 all_genes <- unlist(split_genes)
@@ -609,7 +616,7 @@ plotfun <- function () {
 
 plotfun()
 
-png("figures/igraph_plot_bm.png", width = 10000, height = 6000, res = 600)
+png("figures/igraph_plot_male.png", width = 10000, height = 6000, res = 600)
 
 # Plot the graph
 plotfun()
@@ -617,4 +624,225 @@ plotfun()
 
 # Close the device
 dev.off()
+
+# Save as SVG
+
+svg("figures/igraph_plot_male.svg", width = 15, height = 9)
+
+plotfun()  # Plot the graph
+
+dev.off()  # Close the device
+
+
+
+library(tidyverse)
+
+
+
+cpgs_ngenes_down <- map(ov_result_downregulated, function (x) {
+  
+  x[["genes"]] |> nrow() 
+  
+}) |> unlist() |> as.data.frame() |> 
+  
+  rownames_to_column(var = "coord")
+
+
+
+colnames(cpgs_ngenes_down)[2] <- "ngenes"
+
+
+
+
+
+cpgs_locations_down <- map(ov_result_downregulated, function (x) {
+  
+  x[["cpg"]]
+  
+}) |> bind_rows() #|> left_join(cpgs_ngenes_down, by = "coord")
+
+
+
+
+
+cpgs_locations_down <- cpgs_locations_down |>
+  
+  mutate(
+    
+    seqnames = factor(seqnames, levels = str_sort(unique(seqnames), numeric = TRUE)),
+    
+    description = str_remove(description, "\\[Source:Xenbase;Acc:XB-GENE-\\d+\\]"),
+    
+    mcols.meth.diff = round(mcols.meth.diff, 1),  # Round to 1 decimal place
+    
+    start = format(start, scientific = FALSE) %>% as.numeric(), # Keep integers without scientific notation
+    
+    Locus = paste0(seqnames, ":",start)
+    
+  ) |>
+  
+  dplyr::arrange(seqnames, start) |>
+  
+  dplyr::select(Locus, mcols.meth.diff, feature, external_gene_name, description, location) |>
+  
+  S4Vectors::rename(
+    
+    mcols.meth.diff = "Methylation Difference (%)",
+    
+    feature = "Ensembl gene name",
+    
+    external_gene_name = "Symbol",
+    
+    description = "Description",
+    
+    location = "Location"
+    
+  ) |>
+  
+  mutate(across(everything(), ~ ifelse(is.na(.) | . == "", "--", .)))
+
+
+
+write_xlsx(cpgs_locations_down, path = "integration/tables/male_key_cpgs_locations_down.xlsx", col_names = TRUE, format_headers = TRUE)
+
+
+
+clipr::write_clip(cpgs_locations_down)
+
+
+
+
+
+#############################################
+
+
+
+create_excel_ORA_key_CpGs <- function(ov_result_list, file_name) {
+  
+  
+  
+  list_ov_result <- map(ov_result_list, function (x) {
+    
+    x[["ov_go"]]@result
+    
+  })
+  
+  
+  
+  ovr_names_modified <- sub("-.*", "", names(list_ov_result))     # Remove everything after the first '-'
+  
+  ovr_names_modified <- sub(":", "-", ovr_names_modified) # Replace ':' with '-'
+  
+  
+  
+  names(list_ov_result) <- ovr_names_modified
+  
+  
+  
+  write_xlsx(list_ov_result, path = paste0("integration/tables/", file_name), col_names = TRUE, format_headers = TRUE)
+  
+}
+
+
+
+create_excel_ORA_key_CpGs(ov_result_downregulated, "male_ORA_key_CpGs_DOWNregulated.xlsx")
+
+
+
+create_excel_ORA_key_CpGs(ov_result_upregulated, "male_ORA_key_CpGs_UPregulated.xlsx")
+
+
+
+
+
+list_ov_result_down <- map(ov_result_downregulated, function (x) {
+  
+  x[["ov_go"]]@result
+  
+})
+
+
+
+ovrd_names_modified <- sub("-.*", "", names(list_ov_result_down))     # Remove everything after the first '-'
+
+ovrd_names_modified <- sub(":", "-", ovrd_names_modified) # Replace ':' with '-'
+
+
+
+names(list_ov_result_down) <- ovrd_names_modified
+
+
+
+write_xlsx(list_ov_result_down, path = "integration/tables/male_ORA_key_CpGs_downregulated.xlsx", col_names = TRUE, format_headers = TRUE)
+
+
+
+
+
+transcript_ids <- read.csv("./RNAseq/data/tx2gene.tsv", header = FALSE, sep = "\t")
+
+colnames(transcript_ids) <- c("TXNAME", "GENEID", "GENENAME")
+
+
+
+
+
+ens_symbol <- transcript_ids %>%
+  
+  dplyr::select(GENEID, GENENAME) %>%
+  
+  distinct(GENEID, .keep_all = TRUE)
+
+
+
+match_indices <- match(edg$to, ens_symbol$GENEID)
+
+
+
+
+
+# Annotate the DGEList with gene names/symbols
+
+edg$Symbol <- ens_symbol$GENENAME[match_indices]
+
+
+
+edges_table <- edg |>
+  
+  dplyr::select(from, to, Symbol, cor, p.value, p.adjust) |> 
+  
+  mutate(across(cor, ~ round(.x, digits = 2))) |>
+  
+  mutate(across(c(p.value, p.adjust), ~ if_else(.x < 0.001,
+                                                
+                                                format(.x, scientific = TRUE, digits = 3),
+                                                
+                                                format(round(.x, digits = 3), nsmall = 3)
+                                                
+  ))) |>
+  
+  dplyr::rename("gene" = to,
+                
+                "CpG" = from,
+                
+                "spearman's ρ" = cor,
+                
+                "gene symbol" = Symbol
+                
+  )
+
+
+
+library(writexl)
+
+
+
+write_xlsx(edges_table, path = "integration/tables/malemale_correlations_DMC.DEG.xlsx", col_names = TRUE, format_headers = TRUE)
+
+
+
+length(unique(edges_table$gene))
+
+length(unique(edges_table$CpG))
+
 

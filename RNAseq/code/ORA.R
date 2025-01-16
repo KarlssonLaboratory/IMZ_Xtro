@@ -1,17 +1,18 @@
 library(clusterProfiler)
 library(org.xenTro.eg.db)
+library(writexl)
+
 
 ov_analysis <- function (up_genes, down_genes, tissue_sex) {
   
-  
+  qvalueCutoff <- 0.05
   
   go_overrep_down <- enrichGO(gene          = down_genes$GeneID,
                               OrgDb         = org.xenTro.eg.db,
                               keyType = "ENSEMBL",
                               ont           = "ALL",
                               pAdjustMethod = "BH",
-                              pvalueCutoff = 1,
-                              qvalueCutoff = 0.05,
+                              qvalueCutoff = qvalueCutoff,
                               readable      = TRUE,
                               minGSSize = 10,
                               maxGSSize = 500)
@@ -24,8 +25,7 @@ ov_analysis <- function (up_genes, down_genes, tissue_sex) {
                             keyType = "ENSEMBL",
                             ont           = "ALL",
                             pAdjustMethod = "BH",
-                            pvalueCutoff = 1,
-                            qvalueCutoff = 0.05,
+                            qvalueCutoff = qvalueCutoff,
                             readable      = TRUE,
                             minGSSize = 10,
                             maxGSSize = 500)
@@ -65,7 +65,7 @@ ov_analysis <- function (up_genes, down_genes, tissue_sex) {
   
   kegg_ov_up <- enrichKEGG(gene         = entrez_up$ENTREZID,
                            organism     = 'xtr',
-                           qvalueCutoff = 0.05,
+                           qvalueCutoff = qvalueCutoff,
                            pAdjustMethod = "BH",
                            minGSSize = 10,
                            maxGSSize = 500,
@@ -75,6 +75,7 @@ ov_analysis <- function (up_genes, down_genes, tissue_sex) {
   kegg_ov_up <- kegg_ov_up |> setReadable(OrgDb = org.xenTro.eg.db, keyType = "ENTREZID") |>
     mutate(Description = str_remove(Description, pattern = fixed(" - Xenopus tropicalis (tropical clawed frog)")))
   
+  kegg_ov_up@result <- kegg_ov_up@result |> dplyr::filter(qvalue <= qvalueCutoff)
   
   entrez_down <- convert_ensembl_to_ens_df(down_genes)
   
@@ -86,6 +87,8 @@ ov_analysis <- function (up_genes, down_genes, tissue_sex) {
                              maxGSSize = 500,
                              use_internal_data = FALSE)
   # View(kegg_ov_down@result)
+  
+  kegg_ov_down@result <- kegg_ov_down@result |> dplyr::filter(qvalue <= qvalueCutoff)
   
   kegg_ov_down <- kegg_ov_down |> setReadable(OrgDb = org.xenTro.eg.db, keyType = "ENTREZID") |>
     mutate(Description = str_remove(Description, pattern = fixed(" - Xenopus tropicalis (tropical clawed frog)")))
@@ -177,6 +180,8 @@ plot_common_ov_terms <- function (ov_result_list, title, min_count, min_n) {
   combined_data$Description <- factor(combined_data$Description, 
                                       levels = c(setdiff(unique(combined_data$Description), common_factors), common_factors))
   
+  write_xlsx(combined_data, path = paste0("./RNAseq/tables/ORA_all_",title, ".xlsx"))
+  
   only_common <- combined_data |> dplyr::filter(Description %in% common_factors) 
   
   only_common$ONTOLOGY <- factor(only_common$ONTOLOGY, levels = c("BP", "MF", "CC", "KEGG"))
@@ -205,11 +210,9 @@ plot_common_ov_terms <- function (ov_result_list, title, min_count, min_n) {
 
 ov_liver_list <- c(ov_liver_female, ov_liver_male)
 
-ov_liver_plot <- plot_common_ov_terms(ov_liver_list, "Liver", 3, min_n = 2)
+ov_liver_plot <- plot_common_ov_terms(ov_liver_list, "Liver", 3, min_n = 1)
 ov_liver_plot
 
 saveRDS(ov_liver_list, "RNAseq/data/ov_results.rds")
 
-# all_ov_plots <- list("brain" = ov_brain_plot, 
-#                      "liver" = ov_liver_plot)
-# saveRDS(all_ov_plots, "RNAseq/data/all_ov_plots.rds")
+
