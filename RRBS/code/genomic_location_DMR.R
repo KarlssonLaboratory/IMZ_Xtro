@@ -106,3 +106,46 @@ tiff(paste0("RRBS/figures/genomic_location_", file_path_name, ".tiff"),
 plot_genomic_location()
 
 dev.off()
+
+
+#####################################
+
+
+reg_perc <- meth_diff_cut_annotated@precedence %>% 
+  data.frame %>%
+  rownames_to_column(., var = "location")
+reg_perc$location <- 
+  factor(reg_perc$location, 
+         levels = c("promoter", "exon", "intron", "intergenic"))
+
+pie_df <- reg_perc %>% 
+  arrange(desc(location)) %>%
+  mutate(prop = . / sum(reg_perc$.) *100) %>%
+  mutate(ypos = cumsum(prop)- 0.5*prop ) %>%
+  mutate(round = round(., digits = 0))
+
+pie_graph <- ggplot(pie_df, aes(x="", y=prop, fill=location)) +
+  geom_bar(stat="identity", width=1, color="white") +
+  coord_polar("y", start=0) +
+  theme_void() + 
+  theme(legend.position="right") +
+  # geom_text(aes(y = ypos, 
+  #               label = paste(round, "%")), 
+  #           color = "black", size=5,
+  #           family = "sans"
+  #           ) +
+  geom_label(aes(y = ypos, label = paste(round, "%")),
+             alpha = 1,
+             label.padding = unit(0.25, "lines"),
+             label.r = unit(0.15, "lines"),
+             label.size = 0.25,
+             nudge_x = 0.5,
+             show.legend = FALSE,
+             fill = "white"
+  ) +
+  scale_fill_brewer(palette="Dark2"
+  ) +
+  theme(legend.title=element_blank(),
+        legend.position = "bottom")
+
+saveRDS(pie_graph, paste0("./RRBS/data/genome_location_",file_path_name,".rds"))

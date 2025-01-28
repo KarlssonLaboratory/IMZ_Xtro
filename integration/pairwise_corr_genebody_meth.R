@@ -1,6 +1,6 @@
 library(tidyverse)
 library(biomaRt)
-
+library(methylKit)
 
 # Load data
 mart <- readRDS("./RNAseq/annotations/biomart_xenTro10.rds")
@@ -231,11 +231,16 @@ for (i in 1:nrow(sig_corr)) {
   gene <- sig_corr$gene[i]
   symbol <- detailed$Symbol[i]
   
+  group <- ifelse(grepl("Ctr", colnames(M_filtered_ordered)), "Control", "IMZ")
+  
+  
+  
   p <- ggplot(data = data.frame(
     locus = M_filtered_ordered[locus,], 
-    gene = DEG_counts_diffmeth_f_ordered[gene,]
-  ), aes(x = locus, y = gene)) +
-    geom_point(color = "blue") +       # Scatter plot
+    gene = DEG_counts_diffmeth_f_ordered[gene,],
+    group = group
+  ), aes(x = locus, y = gene, color = group)) +
+    geom_point() +       # Scatter plot
     geom_smooth(method = "lm", se = TRUE, color = "red") + # Regression line
     labs(
       title = "Correlation Plot",

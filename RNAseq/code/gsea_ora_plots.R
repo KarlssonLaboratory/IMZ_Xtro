@@ -114,3 +114,89 @@ all_gsea_plots <- list("liver" = gsea_liver)
 saveRDS(all_gsea_plots, "RNAseq/data/all_gsea_plots.rds")
 
 
+
+
+ov_liver_list <- readRDS("RNAseq/data/ov_results.rds")
+
+
+all_ov_plots <- readRDS("RNAseq/data/ov_plots.rds")
+
+common_ov_gsea <- function(all_gsea_plots, all_ov_plots, tissues) {
+  
+  # Loop through each tissue and filter data
+  for (tissue in tissues) {
+    all_gsea_plots[[tissue]]$data <- all_gsea_plots[[tissue]]$data[all_gsea_plots[[tissue]]$data$Description %in% all_ov_plots[[tissue]]$data$Description, ]
+    
+    all_ov_plots[[tissue]]$data <- all_ov_plots[[tissue]]$data[all_ov_plots[[tissue]]$data$Description %in% all_gsea_plots[[tissue]]$data$Description, ]
+    
+    # width <- 30
+    # 
+    # all_ov_plots[[tissue]]$data$Description <- str_wrap(all_ov_plots[[tissue]]$data$Description, width = width)
+    # all_gsea_plots[[tissue]]$data$Description <- str_wrap(all_gsea_plots[[tissue]]$data$Description, width = width)
+    # 
+  }
+  
+  # Return the updated lists
+  common_ov_gsea <- list("gsea" = all_gsea_plots,
+                         "over_representation" = all_ov_plots)
+  
+  return(common_ov_gsea)
+}
+
+result_geneset <- common_ov_gsea(all_gsea_plots, all_ov_plots, tissues = c("liver"))
+
+dodge <- 1
+
+all <- purrr::map(result_geneset, function(f1) {
+  
+  purrr::map(f1, function(f2) {
+    
+    
+    f2 + geom_bar(stat="identity", width=0.8, position = position_dodge(preserve = "single", width = 1), aes(fill = sex)) +
+      geom_point(aes(
+        group = sex,
+        color = "black"), 
+        position = position_dodge(width = dodge), 
+        size = 5, shape = 21, fill = "white") +
+      geom_text(aes(label=abs(Count),
+                    group = sex),       # Ensure labels align with dodged bars
+                size = 2.8,
+                position=position_dodge(width=dodge)) +
+      guides(fill = guide_legend(title = NULL)) +
+      scale_color_manual(
+        name = NULL,
+        values = 1,  # Circle shape
+        labels = "Number of Genes") +
+      theme(axis.text.y = element_text(lineheight = 1.5),
+            legend.position = "bottom")
+    
+  })
+})
+
+
+library(tidyverse)
+library(cowplot)
+library(ggpubr)
+
+# lg <- get_legend(ovr$brain)
+
+figure5 <- ggarrange(all$gsea$liver, all$over_representation$liver,
+                     labels = LETTERS[1:2],
+                     common.legend = TRUE,
+                     # legend.grob = lg,
+                     legend = "bottom"
+                     
+)
+
+source("figures/ggsave_all_formats.R")
+
+ggsave_all_formats(
+  plot = figure5,
+  filename = "figures/common_gsea_ovr",
+  scale = 1,
+  width = 40,
+  height = 30,
+  units = "cm",
+  dpi = 300,
+  bg = "white"
+)

@@ -77,6 +77,15 @@ df <- data.frame(
   tiling_step = c("", "")
 )
 
+df <- data.frame(
+  meth_cut = c(10),
+  min_n = c(NA),
+  group = c("female"),
+  analysis = c("CpGs"),
+  tiling_window = c(""),
+  tiling_step = c("")
+)
+
 # df <- data.frame(
 #   meth_cut = c(10, 10),
 #   min_n = c(4, 5),
@@ -106,8 +115,16 @@ df <- data.frame(
 
 
 for (i in 1:nrow(df)) {
+  meth_cut <- df[i, "meth_cut"]
+  group <- df[i, "group"]
+  min_n <- if (!is.na(df[i, "min_n"])) {df[i, "min_n"]} else {NULL}
+  analysis <- df[i, "analysis"]
+  tiling_window <- df[i, "tiling_window"]
+  tiling_step <- df[i, "tiling_step"]
+  
+  
   render_reports(meth_cut = df[i, "meth_cut"],
-                 min_n = df[i, "min_n"],
+                 min_n = min_n,
                  group = df[i, "group"],
                  analysis = df[i, "analysis"],
                  tiling_window = if (df[i, "tiling_window"] == ""){
@@ -121,12 +138,7 @@ for (i in 1:nrow(df)) {
                    as.numeric(df[i, "tiling_step"])
                  })
   
-  meth_cut <- df[i, "meth_cut"]
-  group <- df[i, "group"]
-  min_n <- df[i, "min_n"]
-  analysis <- df[i, "analysis"]
-  tiling_window <- df[i, "tiling_window"]
-  tiling_step <- df[i, "tiling_step"]
+
   
   
   

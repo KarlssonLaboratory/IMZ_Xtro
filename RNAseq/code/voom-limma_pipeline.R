@@ -105,7 +105,7 @@ saveRDS(y, file = paste0("./RNAseq/data/DGEList_unfiltered_", rds_filename))
 
 
 # Construct model design matrix
-design <- model.matrix(~ 0 + group , data = df_files)
+design <- model.matrix(~ 0 + group , data = y$samples)
 
 
 

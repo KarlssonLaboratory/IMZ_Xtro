@@ -138,3 +138,5 @@ c_gg <- c_gg +
                     xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) 
 
 c_gg
+
+saveRDS(c_gg, paste0("./RRBS/data/gg_plot_circular_plot_", file_path_name, ".rds"))

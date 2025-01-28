@@ -213,6 +213,8 @@ ov_liver_list <- c(ov_liver_female, ov_liver_male)
 ov_liver_plot <- plot_common_ov_terms(ov_liver_list, "Liver", 3, min_n = 1)
 ov_liver_plot
 
+saveRDS(list("liver" = ov_liver_plot), "RNAseq/data/ov_plots.rds")
+
 saveRDS(ov_liver_list, "RNAseq/data/ov_results.rds")
 
 
