@@ -623,6 +623,7 @@ library(org.xenTro.eg.db)
 
 unique_ens <- bitr(unique_genes, fromType = "SYMBOL", toType = "ENSEMBL", OrgDb = org.xenTro.eg.db)
 
+saveRDS(unique_ens, paste0("integration/",group,"unique_ens.rds"))
 
 unique_ens$ENSEMBL |> head()
 
@@ -697,6 +698,13 @@ vertices$label2[rm_patterns] <- NA
 vertices[vertices$type == TRUE,]$color <- "gray20"
 vertices[vertices$type == FALSE,]$color <- "black"
 
+vertices$label_cex <- 1
+vertices[vertices$type == TRUE,]$label_cex <- 0.8
+vertices[vertices$type == FALSE,]$label_cex <- 1
+
+vertices$label_font <- 1
+vertices[vertices$type == TRUE,]$label_font <- 3
+vertices[vertices$type == FALSE,]$label_font <- 2
 
 V(co_net3)$v_class <- vertices$v_class
 
@@ -717,8 +725,8 @@ plotfun <- function () {
              labels_num = "all", 
              # vertex.label.family = "arial",
              vertex.frame.color = "white",
-             vertex.label.cex = 1,
-             vertex.label.font = 2,
+             vertex.label.cex = vertices$label_cex,
+             vertex.label.font = vertices$label_font,
              vertex.label.dist = 1,
              vertex.label = vertices$label2,
              vertex.color = c(Genes ="gray60",CpGs = "#00FFFF"), 
@@ -747,7 +755,6 @@ plotfun <- function () {
 
 plotfun()
 
-library(grid)
 library(gridGraphics)
 library(ggplot2)
 
