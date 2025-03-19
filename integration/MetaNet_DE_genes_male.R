@@ -651,6 +651,9 @@ co_net3 <- c_net_build(corr3,
                        delete_single = T
 )
 
+saveRDS(corr3, file = paste0("integration/",group,"_correlations_downregulated_finalplot_cpgs_degs.rds"))
+saveRDS(co_net3, file = paste0("integration/",group,"_conet3_downregulated_finalplot_cpgs_degs.rds"))
+
 plot(co_net3)
 
 vertices <- get_v(co_net3)
@@ -726,7 +729,10 @@ plotfun <- function () {
              edge.curved = 0,
              edge.lty = 1,
              legend = T, 
-             legend_number = T, 
+             legend_number = T,  
+             legend_cex = 1.5,
+             legend_position = c(left_leg_x = -2, left_leg_y = 1, right_leg_x = 1.2, right_leg_y =
+                                   1),
              group_legend_order = c("CpG Methylation", "Gene Expression"),
              group_legend_title = c("CpG Methylation", "Gene Expression"),
              edge_legend_title = "Correlation", 
@@ -740,6 +746,20 @@ plotfun <- function () {
 }
 
 plotfun()
+
+library(grid)
+library(gridGraphics)
+library(ggplot2)
+
+# Capture the base R plot
+grid.echo(plotfun)  # This converts the base R plot to a grid object
+
+ggplot_network_down <- as.ggplot(grid.grab())
+
+# Display the ggplot object
+print(ggplot_network_down)
+
+saveRDS(ggplot_network_down, file = paste0("integration/",group,"_ggplot_metanet.rds"))
 
 png(paste0("figures/igraph_plot_",group,".png"), width = 10000, height = 6000, res = 600)
 
