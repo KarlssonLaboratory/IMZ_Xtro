@@ -51,6 +51,7 @@ rsconnect/
 
 /.quarto/
 
+*.txt
 */annotations/*
 *.tiff
 *.png
