@@ -22,7 +22,94 @@ liver_gsea <- list(
   "liver_female_kegg" = kegg_gsea_L_female,
   "liver_male_kegg" = kegg_gsea_L_male
 )
+#######################################################################
+go_gsea_L_male <- readRDS("RNAseq/data/edgeR_gseaGO_male.rds") |> setReadable(org.xenTro.eg.db)
+go_gsea_L_female <- readRDS("RNAseq/data/edgeR_gseaGO_female.rds") |> setReadable(org.xenTro.eg.db)
 
+
+
+
+
+kegg_gsea_L_male <- readRDS("RNAseq/data/edgeR_gseaKEGG_male.rds") |> setReadable(OrgDb = org.xenTro.eg.db, keyType = "ENTREZID")|>
+  mutate(Description = str_remove(Description, pattern = fixed(" - Xenopus tropicalis (tropical clawed frog)")))
+kegg_gsea_L_female <- readRDS("RNAseq/data/edgeR_gseaKEGG_female.rds") |> setReadable(OrgDb = org.xenTro.eg.db, keyType = "ENTREZID")|>
+  mutate(Description = str_remove(Description, pattern = fixed(" - Xenopus tropicalis (tropical clawed frog)")))
+
+
+d <- godata('org.xenTro.eg.db', ont="BP")
+
+scale <- scale_color_gradient(name = "Enrichment Score",limits = c(-0.8, 0.8), low = "#357eb9", high = "#df6666")
+
+common_params <- list(
+  color = "enrichmentScore",
+  showCategory = 30,
+  cluster.params = list(
+    method = "ward.D", 
+    n = 5, 
+    label_words_n = 0,
+    label_format = 30
+  ),
+  offset.params = list(
+    bar_tree = rel(5), 
+    tiplab = 2.8, 
+    extend = 0.3, 
+    hexpand = 0.1
+  ),
+  hilight.params = list(
+    hilight = TRUE, 
+    align = "both"
+  )
+)
+
+
+malego <- pairwise_termsim(go_gsea_L_male, showCategory = Inf, method = "Rel", semData = d)
+p1 <- do.call(treeplot, c(list(malego), common_params))  + scale
+
+malekegg <- pairwise_termsim(kegg_gsea_L_male, showCategory = Inf)
+p2 <- do.call(treeplot, c(list(malekegg), common_params))  + scale
+
+femalego <- pairwise_termsim(go_gsea_L_female, showCategory = Inf, method = "Rel", semData = d)
+p3 <- do.call(treeplot, c(list(femalego), common_params))  + scale
+
+femalekegg <- pairwise_termsim(kegg_gsea_L_female, showCategory = Inf)
+p4 <- do.call(treeplot, c(list(femalekegg), common_params))  + scale
+
+
+library(ggpubr)
+# gsea <- ggarrange(p1,p2,p3,p4,
+#                     labels = LETTERS[1:4],
+#                     common.legend = TRUE,
+#                     legend = "bottom",
+#                   align = "hv"
+#                     
+# )
+
+gsea <- ggarrange(NULL, NULL, p1, p2, NULL, NULL, p3, p4,
+                  labels = c("", "", "Male GO", "Male KEGG", "", "", "Female GO", "Female KEGG"),
+                  ncol = 2,
+                  nrow = 4,
+                  heights = c(0.1, 1, 0.1, 0.98),
+                  common.legend = TRUE,
+                  legend = "bottom",
+                  align = "hv",
+                  vjust = 0.75,
+                  font.label = list(size = 12, face = "bold", color = "black", vjust = 0, hjust = 0)
+)
+
+
+gsea
+source("figures/ggsave_all_formats.R")
+
+ggsave_all_formats(
+  plot = gsea,
+  filename = "figures/gsea_plot",
+  scale = 1,
+  width = 40,
+  height = 30,
+  units = "cm",
+  dpi = 300,
+  bg = "white"
+)
 
 ##################################################################
 plot_common_gsea_terms_GO_KEGG <- function (ov_result_list, title, min_n, min_count) {

@@ -695,7 +695,7 @@ rm_patterns <- grep("LOC|XB", vertices$label2)
 
 vertices$label2[rm_patterns] <- NA
 
-vertices[vertices$type == TRUE,]$color <- "gray20"
+vertices[vertices$type == TRUE,]$color <- "gray35"
 vertices[vertices$type == FALSE,]$color <- "black"
 
 vertices$label_cex <- 1
@@ -756,7 +756,7 @@ plotfun <- function () {
 plotfun()
 
 library(gridGraphics)
-library(ggplot2)
+library(ggplotify)
 
 # Capture the base R plot
 grid.echo(plotfun)  # This converts the base R plot to a grid object
